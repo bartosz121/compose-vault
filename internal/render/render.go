@@ -40,8 +40,8 @@ func resolveWithReadSecret(ctx context.Context, readSecret secretReadFunc, match
 			return nil, fmt.Errorf("%w: %s#%s", vault.ErrFieldNotFound, match.Placeholder.Path, match.Placeholder.Field)
 		}
 
-		stringValue, ok := value.(string)
-		if !ok {
+		stringValue, err := vault.NormalizeScalar(value)
+		if err != nil {
 			return nil, fmt.Errorf("%w: %s#%s", vault.ErrFieldNotString, match.Placeholder.Path, match.Placeholder.Field)
 		}
 

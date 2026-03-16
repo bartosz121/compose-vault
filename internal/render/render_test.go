@@ -8,6 +8,7 @@ import (
 	composeparser "github.com/bartosz121/compose-vault/internal/parser"
 	"github.com/bartosz121/compose-vault/internal/vault"
 	"github.com/goccy/go-yaml/ast"
+	yamlparser "github.com/goccy/go-yaml/parser"
 )
 
 type fakeSecretReader struct {
@@ -87,12 +88,54 @@ func TestResolveReturnsFieldNotFound(t *testing.T) {
 	}
 }
 
-func TestResolveReturnsFieldNotString(t *testing.T) {
+func TestResolveSupportsJSONScalars(t *testing.T) {
 	t.Parallel()
 
 	reader := &fakeSecretReader{
 		data: map[string]map[string]any{
-			"secret/data/app": {"password": 123},
+			"secret/data/app": {
+				"port":    5432,
+				"ratio":   3.14,
+				"enabled": true,
+			},
+		},
+	}
+
+	matches := []composeparser.Match{
+		{
+			Node:        &ast.StringNode{Value: "vault:secret/data/app#port"},
+			Placeholder: composeparser.Placeholder{Path: "secret/data/app", Field: "port"},
+		},
+		{
+			Node:        &ast.StringNode{Value: "vault:secret/data/app#ratio"},
+			Placeholder: composeparser.Placeholder{Path: "secret/data/app", Field: "ratio"},
+		},
+		{
+			Node:        &ast.StringNode{Value: "vault:secret/data/app#enabled"},
+			Placeholder: composeparser.Placeholder{Path: "secret/data/app", Field: "enabled"},
+		},
+	}
+
+	replacements, err := resolveWithReadSecret(context.Background(), reader.ReadSecret, matches)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(replacements) != 3 {
+		t.Fatalf("expected 3 replacements, got %d", len(replacements))
+	}
+
+	if replacements[0].Value != "5432" || replacements[1].Value != "3.14" || replacements[2].Value != "true" {
+		t.Fatalf("unexpected replacements: %#v", replacements)
+	}
+}
+
+func TestResolveReturnsFieldNotStringForCompositeValue(t *testing.T) {
+	t.Parallel()
+
+	reader := &fakeSecretReader{
+		data: map[string]map[string]any{
+			"secret/data/app": {"password": map[string]any{"current": "secret"}},
 		},
 	}
 
@@ -139,5 +182,71 @@ func TestApplyMutatesNodes(t *testing.T) {
 
 	if node.Value != "secret" {
 		t.Fatalf("expected node value to be replaced, got %q", node.Value)
+	}
+}
+
+func TestApplyPreservesQuotedPlaceholderStyle(t *testing.T) {
+	t.Parallel()
+
+	file, err := yamlparser.ParseBytes([]byte("services:\n  db:\n    environment:\n      POSTGRES_USER: \"vault:secret/data/app#username\"\n"), 0)
+	if err != nil {
+		t.Fatalf("parse yaml: %v", err)
+	}
+
+	matches, matchErrors := composeparser.FindMatches(file)
+	if len(matchErrors) > 0 {
+		t.Fatalf("expected no match errors, got %#v", matchErrors)
+	}
+
+	reader := &fakeSecretReader{
+		data: map[string]map[string]any{
+			"secret/data/app": {"username": "postgres"},
+		},
+	}
+
+	replacements, err := resolveWithReadSecret(context.Background(), reader.ReadSecret, matches)
+	if err != nil {
+		t.Fatalf("resolve placeholders: %v", err)
+	}
+
+	Apply(replacements)
+
+	got := file.String()
+	want := "services:\n  db:\n    environment:\n      POSTGRES_USER: \"postgres\"\n"
+	if got != want {
+		t.Fatalf("unexpected rendered yaml:\n%s", got)
+	}
+}
+
+func TestApplyPreservesUnquotedPlaceholderStyle(t *testing.T) {
+	t.Parallel()
+
+	file, err := yamlparser.ParseBytes([]byte("services:\n  db:\n    environment:\n      POSTGRES_USER: vault:secret/data/app#username\n"), 0)
+	if err != nil {
+		t.Fatalf("parse yaml: %v", err)
+	}
+
+	matches, matchErrors := composeparser.FindMatches(file)
+	if len(matchErrors) > 0 {
+		t.Fatalf("expected no match errors, got %#v", matchErrors)
+	}
+
+	reader := &fakeSecretReader{
+		data: map[string]map[string]any{
+			"secret/data/app": {"username": "postgres"},
+		},
+	}
+
+	replacements, err := resolveWithReadSecret(context.Background(), reader.ReadSecret, matches)
+	if err != nil {
+		t.Fatalf("resolve placeholders: %v", err)
+	}
+
+	Apply(replacements)
+
+	got := file.String()
+	want := "services:\n  db:\n    environment:\n      POSTGRES_USER: postgres\n"
+	if got != want {
+		t.Fatalf("unexpected rendered yaml:\n%s", got)
 	}
 }
