@@ -2,6 +2,7 @@ package vault
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -322,16 +323,64 @@ func TestClientReadField(t *testing.T) {
 			"app1/db#password",
 		},
 		{
-			"returns error when field is not a string",
+			"reads integer field successfully",
 			"app1/db",
 			"port",
 			&vaultapi.Secret{Data: map[string]any{"port": 5432}},
+			nil,
+			"5432",
+			"app1/db",
+			false,
+			nil,
+			"",
+		},
+		{
+			"reads floating point field successfully",
+			"app1/db",
+			"ratio",
+			&vaultapi.Secret{Data: map[string]any{"ratio": 3.14}},
+			nil,
+			"3.14",
+			"app1/db",
+			false,
+			nil,
+			"",
+		},
+		{
+			"reads boolean field successfully",
+			"app1/db",
+			"enabled",
+			&vaultapi.Secret{Data: map[string]any{"enabled": true}},
+			nil,
+			"true",
+			"app1/db",
+			false,
+			nil,
+			"",
+		},
+		{
+			"reads json number field successfully",
+			"app1/db",
+			"port",
+			&vaultapi.Secret{Data: map[string]any{"port": json.Number("5432")}},
+			nil,
+			"5432",
+			"app1/db",
+			false,
+			nil,
+			"",
+		},
+		{
+			"returns error when field is a composite value",
+			"app1/db",
+			"settings",
+			&vaultapi.Secret{Data: map[string]any{"settings": map[string]any{"ssl": true}}},
 			nil,
 			"",
 			"app1/db",
 			true,
 			ErrFieldNotString,
-			"app1/db#port",
+			"app1/db#settings",
 		},
 		{
 			"propagates read secret errors",
