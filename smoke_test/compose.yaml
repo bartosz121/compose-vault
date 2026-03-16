@@ -1,0 +1,14 @@
+name: compose-vault-smoke
+
+services:
+  app:
+    image: nginx:1.27-alpine
+    environment:
+      APP_USERNAME: vault:secret/data/smoke/app#username
+      APP_PASSWORD: "vault:secret/data/smoke/app#password"
+      APP_DATABASE: vault:secret/data/smoke/app#database
+      APP_PORT: vault:secret/data/smoke/app#port
+      APP_RATIO: vault:secret/data/smoke/app#ratio
+      APP_ENABLED: vault:secret/data/smoke/app#enabled
+      API_BASE_URL: vault:secret/data/smoke/api#base_url
+      API_KEY: vault:secret/data/smoke/api#api_key
